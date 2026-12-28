@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 BOOLEAN_KEYS = {"Terminal", "Hidden", "NoDisplay", "DBusActivatable", "StartupNotify", "PrefersNonDefaultGPU"}
+ACTION_GROUP_PREFIX = "Desktop Action "
 
 
 def audit(text: str) -> list[str]:
@@ -60,8 +61,8 @@ def audit(text: str) -> list[str]:
         if required not in entry or not entry[required][0]:
             issues.append(f"[Desktop Entry]: missing non-empty {required}")
     kind = entry.get("Type", ("", 0))[0]
+    dbus = entry.get("DBusActivatable", ("false", 0))[0].lower() == "true"
     if kind == "Application":
-        dbus = entry.get("DBusActivatable", ("false", 0))[0].lower() == "true"
         if "Exec" not in entry and not dbus:
             issues.append("[Desktop Entry]: Application requires Exec unless DBusActivatable=true")
         if "Exec" in entry:
@@ -77,13 +78,36 @@ def audit(text: str) -> list[str]:
     elif kind not in {"", "Directory"}:
         if "Type" in entry:
             issues.append(f"line {entry['Type'][1]}: unsupported Type {kind!r}")
+    action_ids: list[str] = []
+    if "Actions" in entry:
+        actions_value, actions_line = entry["Actions"]
+        if kind != "Application":
+            issues.append(f"line {actions_line}: Actions is only valid for Type=Application")
+        if actions_value:
+            action_ids = actions_value.split(";")
+            if action_ids[-1] == "":
+                action_ids.pop()
+            if any(not action_id for action_id in action_ids):
+                issues.append(f"line {actions_line}: Actions contains an empty action identifier")
+            if len(set(action_ids)) != len(action_ids):
+                issues.append(f"line {actions_line}: Actions contains duplicate action identifiers")
+            for action_id in action_ids:
+                if action_id and f"{ACTION_GROUP_PREFIX}{action_id}" not in groups:
+                    issues.append(f"line {actions_line}: Actions references missing action group '{ACTION_GROUP_PREFIX}{action_id}'")
     if "Categories" in entry and entry["Categories"][0] and not entry["Categories"][0].endswith(";"):
         issues.append(f"line {entry['Categories'][1]}: Categories must end with ';'")
     for group_name, values in groups.items():
-        if group_name.startswith("Desktop Action "):
-            if "Name" not in values or "Exec" not in values:
-                issues.append(f"[{group_name}]: action requires Name and Exec")
-            elif values["Exec"][0]:
+        if group_name.startswith(ACTION_GROUP_PREFIX):
+            if group_name[len(ACTION_GROUP_PREFIX):] not in action_ids:
+                issues.append(f"[{group_name}]: action group '{group_name}' is not listed in Actions")
+            if "Name" not in values or not values["Name"][0]:
+                issues.append(f"[{group_name}]: action requires a non-empty Name")
+            if "Exec" not in values:
+                if not dbus:
+                    issues.append(f"[{group_name}]: action requires Exec unless DBusActivatable=true")
+            elif not values["Exec"][0]:
+                issues.append(f"line {values['Exec'][1]}: Desktop Action Exec command is empty")
+            else:
                 try:
                     shlex.split(values["Exec"][0], posix=True)
                 except ValueError as exc:

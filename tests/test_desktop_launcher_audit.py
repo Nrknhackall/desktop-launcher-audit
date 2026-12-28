@@ -16,6 +16,38 @@ class DesktopEntryTests(unittest.TestCase):
         text = "[Desktop Entry]\nType=Application\nName=Mail\nDBusActivatable=true\n"
         self.assertEqual(audit(text), [])
 
+    def test_dbus_activatable_action_can_omit_exec(self):
+        text = (
+            "[Desktop Entry]\nType=Application\nName=Mail\nDBusActivatable=true\nActions=Compose;\n"
+            "[Desktop Action Compose]\nName=Compose\n"
+        )
+        self.assertEqual(audit(text), [])
+
+    def test_actions_reference_missing_group(self):
+        text = "[Desktop Entry]\nType=Application\nName=Editor\nExec=editor\nActions=Open;Print;\n"
+        text += "[Desktop Action Open]\nName=Open\nExec=editor --open\n"
+        result = audit(text)
+        self.assertTrue(any("Actions references missing action group 'Desktop Action Print'" in issue for issue in result))
+
+    def test_unlisted_action_group_is_reported(self):
+        text = "[Desktop Entry]\nType=Application\nName=Editor\nExec=editor\n"
+        text += "[Desktop Action Open]\nName=Open\nExec=editor --open\n"
+        result = audit(text)
+        self.assertTrue(any("action group 'Desktop Action Open' is not listed in Actions" in issue for issue in result))
+
+    def test_non_dbus_action_requires_exec(self):
+        text = "[Desktop Entry]\nType=Application\nName=Editor\nExec=editor\nActions=Open;\n"
+        text += "[Desktop Action Open]\nName=Open\n"
+        result = audit(text)
+        self.assertTrue(any("action requires Exec" in issue for issue in result))
+
+    def test_action_requires_name_and_non_empty_valid_exec_when_provided(self):
+        text = "[Desktop Entry]\nType=Application\nName=Editor\nExec=editor\nDBusActivatable=true\nActions=Open;\n"
+        text += '[Desktop Action Open]\nExec="unterminated\n'
+        result = audit(text)
+        self.assertTrue(any("action requires a non-empty Name" in issue for issue in result))
+        self.assertTrue(any("invalid Exec quoting" in issue for issue in result))
+
     def test_link_requires_url(self):
         result = audit("[Desktop Entry]\nType=Link\nName=Docs\n")
         self.assertTrue(any("requires a non-empty URL" in issue for issue in result))
