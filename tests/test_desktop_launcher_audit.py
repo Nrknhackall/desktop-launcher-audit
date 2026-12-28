@@ -30,6 +30,18 @@ class DesktopEntryTests(unittest.TestCase):
         result = audit('[Desktop Entry]\nType=Application\nName=App\nExec="unterminated\n')
         self.assertTrue(any("invalid Exec quoting" in issue for issue in result))
 
+    def test_unicode_line_separator_inside_value_is_not_a_file_boundary(self):
+        for value in ("Editor\u2028Pro", "\u2028Editor", "Editor\u2028"):
+            text = f"[Desktop Entry]\nType=Application\nName={value}\nExec=editor\n"
+            with self.subTest(value=repr(value)):
+                self.assertEqual(audit(text), [])
+
+    def test_common_physical_line_endings(self):
+        lf = "[Desktop Entry]\nType=Application\nName=Editor\nExec=editor\n"
+        for ending in ("\n", "\r\n", "\r"):
+            with self.subTest(ending=repr(ending)):
+                self.assertEqual(audit(lf.replace("\n", ending)), [])
+
 
 if __name__ == "__main__":
     unittest.main()

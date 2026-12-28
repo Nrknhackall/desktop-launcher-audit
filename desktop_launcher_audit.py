@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -14,8 +15,14 @@ def audit(text: str) -> list[str]:
     issues: list[str] = []
     groups: dict[str, dict[str, tuple[str, int]]] = {}
     current: str | None = None
-    for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
+    # The desktop-entry format uses physical newline characters as line
+    # separators. Unicode separators can occur in UTF-8 values and are not
+    # file line boundaries.
+    raw_lines = re.split(r"\r\n|\n|\r", text) if text else []
+    if text.endswith(("\r", "\n")):
+        raw_lines.pop()
+    for number, raw in enumerate(raw_lines, 1):
+        line = raw.strip(" \t")
         if not line or line.startswith("#"):
             continue
         if line.startswith("[") and line.endswith("]"):
@@ -34,7 +41,7 @@ def audit(text: str) -> list[str]:
             issues.append(f"line {number}: expected key=value")
             continue
         key, value = raw.split("=", 1)
-        key, value = key.strip(), value.strip()
+        key, value = key.strip(" \t"), value.strip(" \t")
         if not key:
             issues.append(f"line {number}: key name is empty")
             continue
